@@ -253,7 +253,7 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
 </form></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="data.js?v=2"></script>
+<script src="data.js?v=3"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -702,7 +702,7 @@ const loadRoute = async e => {
   $('evDirs').innerHTML = `<div class="eta"><b>${fmtDur(r.duration_s)}</b> by car · <b>~${fmtDur(truck)}</b> by truck · ${fmtDist(r.distance_m)}</div>${off}
     <details id="dirDet" ${S.dirsOpen ? 'open' : ''}><summary style="cursor:pointer;padding:4px 0">Turn-by-turn directions (${r.steps.length} steps)</summary>
     <ol class="steps">${r.steps.map((st, i) => `<li data-i="${i}"><span>${esc(st.text)}</span><span>${st.dist_m ? fmtDist(st.dist_m) : ''}</span></li>`).join('')}</ol>
-    <div class="dim" style="margin-top:6px">Estimate from OpenStreetMap roads at normal speeds. Truck time adds ${S.truck}% (change in Settings). Check road closures before you go.</div></details>`;
+    <div class="dim" style="margin-top:6px">Estimate from OpenStreetMap roads (Valhalla routing). Google's time in the Directions tab can differ by a few minutes. Truck time adds ${S.truck}% (change in Settings). Check road closures before you go.</div></details>`;
   $('dirDet').addEventListener('toggle', () => { S.dirsOpen = $('dirDet').open; save(); });
   $('evDirs').querySelectorAll('li').forEach(li => li.onclick = () => { const st = r.steps[+li.dataset.i]; if (st.loc) { showTab('map'); evMap.setView([st.loc[1], st.loc[0]], 16); } });
   const line = L.geoJSON(r.geometry, {style:{color:'#1a73e8', weight:7, opacity:.9}});
