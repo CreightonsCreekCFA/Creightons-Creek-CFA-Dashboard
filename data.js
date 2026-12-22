@@ -105,7 +105,7 @@
     const q = new URLSearchParams({
       latitude: lat, longitude: lon, timezone: 'Australia/Sydney', wind_speed_unit: 'kmh', forecast_hours: 12,
       current: 'temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
-      hourly: 'temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
+      hourly: 'temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m', forecast_days: 5, daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant',
     });
     try {
       const r = await fetch('https://api.open-meteo.com/v1/forecast?' + q);
