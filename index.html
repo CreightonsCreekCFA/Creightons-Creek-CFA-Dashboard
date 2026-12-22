@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Creightons Creek CFA - Ops Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#d7192d">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="description" content="Unofficial brigade situational awareness dashboard for Creightons Creek CFA: VicEmergency incidents, fire danger, weather and directions.">
+<style>
+:root{--bg:#0e1114;--panel:#171b20;--line:#2a3038;--ink:#eef1f4;--dim:#9aa4af;--red:#d7192d;--amber:#f5a623;--yel:#ffd23f;--blue:#3d8bfd;--green:#2fbf71;--purple:#9b6dff}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif;overflow:hidden}
+h1,h2,h3{font-family:"Barlow Condensed","Arial Narrow",sans-serif;margin:0;letter-spacing:.2px}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;background:#232932;border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-height:40px}
+button:hover{border-color:#4a5360}button:focus-visible,a:focus-visible{outline:2px solid var(--yel);outline-offset:2px}
+a{color:#8cc4ff}
+.dim{color:var(--dim)}.small{font-size:13px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;align-items:center;gap:14px;padding:8px 14px;background:var(--red);flex-wrap:wrap}
+header h1{font-size:28px;line-height:1}
+header .sub{font-size:13px;opacity:.9}
+.hgrow{flex:1}
+.chip{background:rgba(0,0,0,.28);border-radius:8px;padding:6px 10px;font-weight:600;font-size:14px;white-space:nowrap}
+#clock{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-size:30px;line-height:1}
+#fdrChip{background:#fff;color:#111;padding:4px 10px}
+.fdrlvl{text-align:center;font:800 26px/1.2 "Barlow Condensed","Arial Narrow",sans-serif;border-radius:6px;margin-top:6px;padding:4px}
+.tfb{margin-top:6px;background:#d7192d;color:#fff;text-align:center;font-weight:700;border-radius:6px;padding:6px;letter-spacing:.3px}
+.fdrdays{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}.fdrdays div{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12px;color:var(--ink)}.fdrdays b{font-size:11px;border-radius:4px;padding:1px 6px}.fdrdays i{font-style:normal;font-size:11px;font-weight:700;background:#d7192d;color:#fff;border-radius:4px;padding:0 6px}
+#demoBanner{display:none;background:var(--yel);color:#111;text-align:center;font-weight:600;padding:4px;font-size:13px}
+#alertBar{display:none;background:var(--yel);color:#111;padding:10px 14px;font-weight:600;align-items:center;gap:12px}
+#alertBar.on{display:flex;animation:pulse 1s ease-in-out 6}
+@keyframes pulse{50%{background:#fff}}
+</style>
+<header>
+  <div><h1>Creightons Creek CFA</h1><div class="sub">District 22 · Unofficial brigade dashboard</div></div>
+  <div class="hgrow"></div>
+  <span class="chip" id="fdrChip" title="Fire danger rating, Northern Country">FDR …</span>
+  <button id="radioBtn" title="Opens the Broadcastify player for District 22. First time: sign in with a free Broadcastify account. Audio runs about 30 s behind live.">▶ D22 radio <span id="radioState" class="small"></span></button>
+  <span class="chip" id="feedChip">Feed …</span>
+  <div id="clock">--:--</div>
+  <button id="setBtn" aria-label="Settings" style="background:rgba(0,0,0,.25);border-color:transparent">Settings</button>
+</header>
+<div id="demoBanner">DEMO MODE: the incidents shown are made up for testing</div>
+<div id="alertBar"><span id="alertText"></span><span class="hgrow"></span><button id="alertOpen">Open event</button><button id="alertX">Dismiss</button></div>
+
+<style>
+main{display:grid;grid-template-columns:330px minmax(0,1fr) 340px;height:calc(100vh - 62px)}
+body.demo main,body.alerting main{height:calc(100vh - 92px)}
+.col{display:flex;flex-direction:column;overflow:hidden;border-right:1px solid var(--line)}
+.col:last-child{border-right:0;border-left:1px solid var(--line)}
+.ph{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.ph h2{font-size:20px}
+#listCol .ph{flex-wrap:wrap}#listCol .ph h2{white-space:nowrap}
+#radSel{flex:none;min-width:120px;background:#232932;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:16px;font-weight:600;min-height:38px}
+#radReset{min-height:32px;padding:4px 10px;font-size:13px}
+.scrolly{overflow:auto;flex:1}
+.filters{display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.filters button{min-height:32px;padding:4px 10px;font-size:13px}
+.filters button.on .dim{color:#444}
+.filters button.on{background:var(--ink);color:#111}
+.ev{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line);cursor:pointer;background:none;border-left:0;border-right:0;border-top:0;border-radius:0;text-align:left;width:100%}
+.ev:hover{background:#1d232a}
+.ev .dot{width:10px;height:10px;border-radius:50%;margin-top:6px}
+.ev b{display:block;font-weight:600}
+.ev .km{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-size:22px;text-align:right;line-height:1}
+.ev .km small{display:block;font-family:Barlow;font-size:12px;color:var(--dim)}
+.ev.new{background:#2a2410}
+.trk{width:20px;height:11px;vertical-align:-1px;color:#e8505b;margin:0 2px 0 0}
+.fleet{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.fleet .trk{width:46px;height:26px;color:#d7192d}
+.bignum{font:700 40px/1 "Barlow Condensed","Arial Narrow",sans-serif}
+#map{flex:1;background:#0b0d10}
+#bfWrap{flex:1;position:relative;display:flex}
+#bfMain{flex:1;border:0;width:100%;background:#0b0d10}
+#bfPins{position:absolute;inset:0;overflow:hidden}
+#bfPins.off{pointer-events:none}#bfPins.off .pin{display:none}
+.pin{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:3px solid;background:rgba(255,255,255,.12);cursor:pointer;padding:0;min-height:0;box-shadow:0 0 0 2px rgba(0,0,0,.5)}
+.pin:hover,.pin:focus-visible{background:rgba(255,255,255,.4);transform:scale(1.25)}
+.pin.near{animation:pinp 1.6s ease-in-out infinite}@keyframes pinp{50%{box-shadow:0 0 0 7px rgba(255,210,63,.35)}}
+#bfHint{position:absolute;left:10px;bottom:10px;background:rgba(14,17,20,.88);border-radius:8px;padding:6px 10px;font-size:13px;pointer-events:none;max-width:70%}
+#bfHint:empty{display:none}
+#pinBtn.on{background:#ffd23f;color:#111;border-color:#ffd23f}
+.tabs .hgrow{flex:1}
+.leaflet-container{background:#0b0d10;font:13px Barlow,sans-serif}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:#1c2128;color:var(--ink)}
+.leaflet-popup-content button{margin-top:6px;min-height:34px}
+.tabs{display:flex;gap:6px;padding:8px;border-bottom:1px solid var(--line)}
+.tabs button.on{background:var(--ink);color:#111}
+.card{padding:12px;border-bottom:1px solid var(--line)}
+.card h3{font-size:19px;margin-bottom:8px;display:flex;align-items:center;gap:8px}
+.card h3 span{flex:1}
+#radioBtn{min-height:40px;font-size:16px;font-weight:700;background:#fff;color:#b3121f;border-color:#fff;border-radius:20px;padding:6px 16px;white-space:nowrap}
+#radioBtn:hover{background:#ffe9eb}
+#radioState{font-weight:500;color:#6b1a20}
+#radioBtn.on{background:var(--green);border-color:var(--green);color:#06130b}
+.vol{display:flex;align-items:center;gap:8px;margin-top:8px}.vol input{flex:1}
+.pg{background:#1d232a;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:14px;cursor:pointer}
+.pg .t{font-size:12px;color:var(--dim)}
+.pg.fresh{outline:2px solid var(--yel)}
+textarea{width:100%;background:#0f1317;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:16px;resize:vertical}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tile{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:48px;padding:6px;border-radius:8px;background:#232932;border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:600;font-size:14px}
+.tile:hover{border-color:var(--yel)}
+.tile.missing{opacity:.5;border-style:dashed}
+@media (max-width:1100px){body{overflow:auto}main,body.demo main,body.alerting main{grid-template-columns:1fr;height:auto}.col{border:0!important;overflow:visible}#map,#bfWrap{height:65vh;flex:none}#listCol .scrolly{max-height:50vh}}
+</style>
+<main>
+  <section class="col" id="listCol">
+  <div class="ph"><h2>Events within</h2><select id="radSel" aria-label="Search radius"></select><span class="chip" style="background:#232932" id="count">0</span></div>
+    <div class="filters" id="sorter" style="padding-bottom:0;border:0"><span class="small dim" style="align-self:center">Sort</span><button data-s="new" class="on">Newest first</button><button data-s="near">Nearest first</button></div>
+    <div class="filters" id="filters"></div>
+    <div class="scrolly" id="list"><p class="dim" style="padding:12px">Loading VicEmergency…</p></div>
+  </section>
+
+  <section class="col">
+    <div class="tabs" id="mainTabs"><button id="mBf" class="on">Bushfire.io</button><button id="mMap">Station map (100 km)</button><button id="pinBtn" title="Clickable pins lock Bushfire.io in place so each pin lines up with its incident">Clickable pins: on</button><span class="hgrow"></span><a class="small" id="bfOut" href="https://bushfire.io" target="_blank" rel="noopener" style="align-self:center">Open full screen ↗</a></div>
+    <div id="bfWrap"><iframe id="bfMain" title="Bushfire.io live map" allow="geolocation; fullscreen" referrerpolicy="no-referrer-when-downgrade"></iframe><div id="bfPins"></div><div id="bfHint"></div></div>
+    <div id="bfBlocked" style="display:none;padding:24px" class="dim">Bushfire.io won't load inside the dashboard on this computer. Showing the station map instead. <a href="https://bushfire.io" target="_blank" rel="noopener">Open Bushfire.io in its own tab</a></div>
+    <div id="map" style="display:none"></div>
+  </section>
+
+  <section class="col">
+    <div class="scrolly">
+      <div class="card"><h3><span>Fire danger rating</span></h3><div id="fdrBox" class="small dim">Loading…</div></div>
+      <div class="card">
+        <h3><span>Station weather</span></h3>
+        <div id="wxBox" class="small dim">Loading…</div>
+      </div>
+      <div class="card">
+        <h3><span>Quick launch</span></h3>
+        <div class="tiles" id="tiles"></div>
+        <div class="small dim" style="margin-top:8px">Sign in once in this browser and tick "stay signed in": the logged-in systems then open straight through. Add missing links in Settings.</div>
+      </div>
+      <div class="card small dim">
+        Unofficial brigade tool, not a CFA or Emergency Management Victoria service. Incident data: VicEmergency, last received <b id="lastUpd">-</b>. Always confirm with official sources. In an emergency call Triple Zero (000).
+      </div>
+    </div>
+  </section>
+</main>
+
+<style>
+#ev{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;z-index:2000}
+#ev.on{display:flex}
+#evHead{display:flex;align-items:center;gap:14px;padding:10px 14px;flex-wrap:wrap}
+#evHead h2{font-size:32px;line-height:1}
+#evHead .hgrow{flex:1}
+.big{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-size:30px;line-height:1}
+#evBody{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 420px;overflow:hidden}
+#evLeft{display:flex;flex-direction:column}
+.tabs{display:flex;gap:6px;padding:8px;border-bottom:1px solid var(--line)}
+.tabs button.on{background:var(--ink);color:#111}
+#evMap,#evFrame{flex:1;border:0;width:100%}
+#evGWrap{flex:1;position:relative;display:flex}
+#evGmap{flex:1;border:0;width:100%;background:#e8eaed}
+#evGo{position:absolute;right:16px;bottom:24px;background:#1a73e8;color:#fff;text-decoration:none;border-radius:40px;padding:14px 28px;font:700 26px/1 "Barlow Condensed","Arial Narrow",sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.4);text-align:center}
+#evGo small{display:block;font:500 12px Barlow,sans-serif;margin-top:4px}
+#evGo:hover{background:#1557b0}
+#evFrame{display:none;background:#fff}
+#evRight{overflow:auto;border-left:1px solid var(--line)}
+.steps{margin:6px 0 0;padding:0;list-style:none;counter-reset:s}.steps li{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:6px;padding:6px 0;border-top:1px solid var(--line);counter-increment:s;cursor:pointer}.steps li::before{content:counter(s);color:var(--dim)}.steps li span:last-child{color:var(--dim)}
+.eta{font-size:15px;color:var(--ink);margin-bottom:6px}
+.wfull{display:flex;flex-direction:column;gap:8px;font-size:14px;color:var(--ink)}
+.wtop{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.wlvl{font-weight:800;border-radius:6px;padding:3px 10px;font-size:13px;text-transform:uppercase;letter-spacing:.3px}
+.wtext p{margin:0 0 6px}.wtext ul{margin:0 0 6px;padding-left:18px}.wtext li{margin-bottom:3px}.wkey{font-weight:700;font-size:15px;background:#1d232a;border-radius:6px;padding:6px 8px}
+details.warn{background:#1d232a;border-radius:8px;margin-bottom:8px;border-left:4px solid}details.warn summary{cursor:pointer;padding:8px 10px;list-style:none}details.warn summary::-webkit-details-marker{display:none}
+details.warn summary::after{content:'Show full warning ▾';display:block;font-size:12px;color:#8cc4ff;margin-top:4px}details.warn[open] summary::after{content:'Hide ▴'}details.warn .wfull{padding:0 10px 10px}
+dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:4px 10px;margin:0;font-size:14px}
+dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
+.wind{display:flex;align-items:center;gap:16px}
+.wx{display:flex;align-items:center;gap:14px;color:var(--ink)}.wxm{font-size:14px}.wxbig{font:700 40px/1 "Barlow Condensed","Arial Narrow",sans-serif}.wxbig small{font-size:16px;color:var(--dim)}
+.wxs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}.wxs div{background:#1d232a;border-radius:8px;padding:6px 8px;display:flex;flex-direction:column;font-size:12px}.wxs b{font-size:18px;color:var(--ink)}
+.cmpbar{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}.cmpBtn{min-height:34px;padding:4px 12px;font-size:13px;border-radius:18px}.cmpBtn.on{background:#3d8bfd;border-color:#3d8bfd;color:#fff}.cmpMsg b{color:var(--ink)}
+.cmp .dial{transition:transform .25s linear}
+.wxwarn{margin-top:8px;background:#3a1416;border-left:4px solid #d7192d;padding:6px 8px;border-radius:6px;color:#ffd7da;font-size:13px}
+.whours{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-top:10px}.wh{display:flex;flex-direction:column;align-items:center;background:#1d232a;border-radius:8px;padding:5px 2px;font-size:11px;gap:1px;color:var(--ink)}.wh b{font-size:16px}
+.arrow{width:64px;height:64px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:30px}
+.hours{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-top:10px;font-size:12px;text-align:center}
+.hours div{background:#1d232a;border-radius:6px;padding:4px 2px}
+.links{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+@media (max-width:1000px){#ev{overflow:auto}#evBody{grid-template-columns:1fr;overflow:visible}#evMap,#evGWrap{height:55vh;flex:none}#evRight{border:0}}
+</style>
+<div id="ev" role="dialog" aria-modal="true" aria-labelledby="evTitle">
+  <div id="evHead">
+    <div><h2 id="evTitle">Event</h2><div class="dim" id="evSub"></div></div>
+    <div class="hgrow"></div>
+    <div style="text-align:right;margin-right:10px"><div class="big" id="evEta">…</div><div class="small dim" id="evEtaSub">drive from station</div></div>
+    <div style="text-align:right"><div class="big" id="evDist">-</div><div class="small dim">straight line</div></div>
+    <button id="evRadio">▶ D22 radio</button>
+    <button id="evClose">Close (Esc)</button>
+  </div>
+  <div id="evBody">
+    <div id="evLeft">
+      <div class="tabs"><button id="tSat" class="on">Satellite</button><button id="tRoute">Directions (Google)</button><button id="tMap">Route + topo</button><button id="tBf">Bushfire.io</button></div>
+      <div id="evGWrap"><iframe id="evGmap" title="Google Maps directions" referrerpolicy="no-referrer-when-downgrade" loading="eager"></iframe>
+        <a id="evGo" target="_blank" rel="noopener">GO ▶<small>Open in Google Maps</small></a></div>
+      <div id="evMap"></div>
+      <iframe id="evFrame" title="Bushfire.io" referrerpolicy="no-referrer"></iframe>
+    </div>
+    <div id="evRight">
+      <div class="card"><h3><span>Conditions at the incident</span></h3><div id="evWx" class="small dim">Loading…</div></div>
+      <div class="card" id="evWarnSelf" style="display:none"><h3><span>Warning</span></h3><div id="evWarnSelfBody"></div></div>
+      <div class="card"><h3><span>Warnings nearby</span></h3><div id="evWarn" class="small"></div></div>
+      <div class="card" id="evTrucksCard"><h3><span>Vehicles at the incident</span></h3><div id="evTrucks"></div></div>
+      <div class="card"><h3><span>Directions from station</span><a class="small" id="evGmaps" target="_blank" rel="noopener">Google Maps ↗</a></h3><div id="evDirs" class="small dim">Working out the route…</div></div>
+      <div class="card"><h3><span>Details</span></h3><dl id="evDl"></dl></div>
+      <div class="card"><details><summary class="small dim" style="cursor:pointer">All feed fields</summary><dl id="evAll" style="margin-top:8px"></dl></details></div>
+      <div class="card"><h3><span>Open in</span></h3><div class="links" id="evLinks"></div></div>
+    </div>
+  </div>
+</div>
+
+<style>
+#set{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;z-index:3000;align-items:center;justify-content:center;padding:16px}
+#set.on{display:flex}
+#set form{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;width:min(640px,100%);max-height:90vh;overflow:auto}
+#set label{display:block;font-size:13px;color:var(--dim);margin-top:10px}
+#set input{width:100%;background:#0f1317;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:16px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.chk{display:flex!important;gap:8px;align-items:center;color:var(--ink)!important}.chk input{width:auto!important}
+</style>
+<div id="set"><form id="setForm">
+  <h2 style="font-size:26px">Settings</h2>
+  <p class="small dim">Saved in this browser only.</p>
+  <div class="row2">
+    <div><label for="sLat">Station latitude</label><input id="sLat" inputmode="decimal"></div>
+    <div><label for="sLon">Station longitude</label><input id="sLon" inputmode="decimal"></div>
+    <div><label for="sRad">Show events within (km)</label><input id="sRad" inputmode="numeric"></div>
+    <div><label for="sAlert">Alert for incidents within (km)</label><input id="sAlert" inputmode="numeric"></div>
+  </div>
+  <label for="sTruck">Truck travel time adjustment (% slower than a car)</label><input id="sTruck" inputmode="numeric">
+  <label class="chk"><input type="checkbox" id="sAuto"> Open the event view automatically when an alert fires</label>
+  <label class="chk"><input type="checkbox" id="sSound"> Play a tone on new nearby incidents</label>
+  <h3 style="margin-top:16px;font-size:20px">Quick launch links</h3>
+  <p class="small dim">Paste the address you use for each system. For eMap, use the address shown once you're signed in and the map is on screen (not the sign-in page): the dashboard can then open eMap zoomed to each incident.</p>
+  <div id="linkFields"></div>
+  <div style="display:flex;gap:8px;margin-top:16px;justify-content:flex-end">
+    <button type="button" id="setCancel">Cancel</button><button type="submit" style="background:var(--red);border-color:var(--red)">Save</button>
+  </div>
+</form></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="data.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LINKS = [
+  ['emcop','EMCOP','https://cop.em.vic.gov.au/sadisplay/main.seam'],['fireweb','FireWeb','https://fireweb.ffm.vic.gov.au/default.asp'],['members','CFA Members Online','https://members.cfa.vic.gov.au'],
+['emap','eMap','https://emap.ffm.vic.gov.au/'],['sas','SAS','https://sas.em.vic.gov.au/#/home'],
+  ['vicem','VicEmergency','https://emergency.vic.gov.au/respond/'],['bushfire','Bushfire.io (main map address)','https://bushfire.io'],
+];
+const DEF = {lat:-36.879, lon:145.527, rad:100, alert:25, truck:20, auto:true, sound:true, links:{}};
+let S = DEF;
+try { S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('cfaDash') || '{}')); } catch(e) {}
+let VR = S.rad;   // radius being viewed: starts at the default every load
+const save = () => { try { localStorage.setItem('cfaDash', JSON.stringify(S)); } catch(e) {} };
+const bfAt = (lat, lon, zoom) => { const b = (link('bushfire') || 'https://bushfire.io').split('?')[0].split('#')[0]; return `${b}${b.endsWith('/') ? '' : '/'}?zoom=${zoom}&lat=${(+lat).toFixed(5)}&lon=${(+lon).toFixed(5)}`; };
+const emapAt = e => {
+  const u = link('emap'); if (!u) return '';
+  try {
+    const x = new URL(u);
+    if (/signin|login|identityserver/i.test(x.pathname)) return u;   // still a sign-in address: can't add a location
+    const R = 20037508.34, mx = e.lon * R / 180, my = Math.log(Math.tan((90 + e.lat) * Math.PI / 360)) / (Math.PI / 180) * R / 180;
+    ['center','scale','center-default','scale-default'].forEach(k => x.searchParams.delete(k));
+    x.searchParams.set('center', `${e.lon.toFixed(5)},${e.lat.toFixed(5)},4326`); x.searchParams.set('scale', '25000');
+    x.searchParams.set('center-default', `${mx.toFixed(1)},${my.toFixed(1)}`); x.searchParams.set('scale-default', '25000');
+    return x.toString();
+  } catch(err) { return u; }
+};
+const link = k => (S.links && S.links[k]) || (LINKS.find(l => l[0] === k) || [])[2] || '';
+
+const COLORS = {fire:'#d7192d', flood:'#3d8bfd', rescue:'#f5a623', accident:'#f5a623', hazard:'#9b6dff', storm:'#4fc3f7', tree:'#2fbf71'};
+const colorOf = e => {
+  if (e.feedType === 'burn-area') return '#6b6b6b';
+  if (/planned burn/i.test(e.category + e.subcategory)) return '#c2703d';
+  const c = (e.category + ' ' + e.subcategory).toLowerCase();
+  for (const k in COLORS) if (c.includes(k)) return COLORS[k];
+  return '#8a96a3';
+};
+const warnColor = e => {
+  const s = (e.title + ' ' + e.status).toLowerCase();
+  return s.includes('emergency') ? '#d7192d' : s.includes('watch') ? '#f5a623' : '#ffd23f';
+};
+const TRUCK = '<svg class="trk" viewBox="0 0 40 22" aria-hidden="true"><path d="M2 6h20v11H2zM22 9h8l6 5v3H22z" fill="currentColor"/><rect x="4" y="2" width="16" height="3" rx="1" fill="currentColor"/><circle cx="9" cy="18" r="3" fill="#111" stroke="currentColor" stroke-width="1.5"/><circle cx="30" cy="18" r="3" fill="#111" stroke="currentColor" stroke-width="1.5"/></svg>';
+const WCOL = w => { const t = ((w.fields && w.fields.name) || w.title || '').toLowerCase(); return t.includes('emergency') ? '#d7192d' : t.includes('watch') ? '#f78100' : t.includes('advice') ? '#ffd600' : '#7fb2ff'; };
+const warnBody = w => {
+  const f = w.fields || {}, txt = String(f.text || '');
+  const lines = txt.split(/\r?\n/);
+  const pick = re => { const l = lines.find(x => re.test(x)); return l ? l.replace(re, '').trim() : ''; };
+  const issued = pick(/^Issue Date:\s*/i), next = pick(/^Next Update:\s*/i), where = pick(/^Incident Location:\s*/i);
+  const more = (txt.match(/https?:\/\/emergency\.vic\.gov\.au\/[^\s]+/) || [])[0] || 'https://emergency.vic.gov.au/respond/';
+  const skip = /^(Incident Location|Issue Date|Next Update):|^More details at|^[A-Z][A-Z \-]+ - .* - /;
+  let html = '', inList = false;
+  const body = lines.slice(1).filter(l => !skip.test(l.trim()));
+  body.forEach(raw => {
+    const l = raw.trim();
+    if (/^[-•]\s*/.test(l)) { if (!inList) { html += '<ul>'; inList = true; } html += `<li>${esc(l.replace(/^[-•]\s*/, ''))}</li>`; }
+    else { if (inList) { html += '</ul>'; inList = false; } if (l) html += `<p>${esc(l)}</p>`; }
+  });
+  if (inList) html += '</ul>';
+  // the last paragraph is the key advice ("no action is required", "leave now", ...)
+  html = html.replace(/<p>([^<]*)<\/p>(?![\s\S]*<p>)/, '<p class="wkey">$1</p>');
+  return `<div class="wfull">
+    <div class="wtop"><span class="wlvl" style="background:${WCOL(w)};color:${WCOL(w) === '#ffd600' ? '#111' : '#fff'}">${esc(f.name || w.title)}</span>${f.action ? `<b>${esc(f.action)}</b>` : ''}</div>
+    <dl>${where ? `<dt>Incident</dt><dd>${esc(where)}</dd>` : ''}<dt>Area</dt><dd>${esc(w.location)}</dd>${issued ? `<dt>Issued</dt><dd>${esc(issued)}</dd>` : ''}${next ? `<dt>Next update</dt><dd>${esc(next)}</dd>` : ''}</dl>
+    <div class="wtext">${html || '<p class="dim">No message text in the feed.</p>'}</div>
+    <a class="tile" href="${esc(more)}" target="_blank" rel="noopener">Full warning on VicEmergency ↗</a>
+  </div>`;
+};
+const DIRS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+const dir = b => DIRS[Math.round(b / 22.5) % 16];
+const tfmt = s => { if (!s) return ''; const d = new Date(s); return isNaN(d) ? s : d.toLocaleString('en-AU', {weekday:'short', hour:'2-digit', minute:'2-digit'}); };
+const ago = s => { const d = new Date(s); if (isNaN(d)) return ''; const m = Math.round((Date.now() - d) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; };
+
+// ---------- clock
+const tick = () => { $('clock').textContent = new Date().toLocaleTimeString('en-AU', {hour:'2-digit', minute:'2-digit', hour12:false}); };
+tick(); setInterval(tick, 10000);
+
+// ---------- tone
+let actx;
+const tone = () => {
+  if (!S.sound) return;
+  try {
+    actx = actx || new AudioContext();
+    [0, 0.35, 0.7].forEach(t => {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(actx.destination);
+      g.gain.setValueAtTime(0.25, actx.currentTime + t); g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + t + 0.3);
+      o.start(actx.currentTime + t); o.stop(actx.currentTime + t + 0.3);
+    });
+  } catch(e) {}
+};
+document.addEventListener('pointerdown', () => { try { actx = actx || new AudioContext(); actx.resume(); } catch(e) {} }, {once:true});
+
+// ---------- map
+const map = L.map('map', {zoomControl:true}).setView([S.lat, S.lon], 9);
+const osm = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+const topo = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}';
+const sat = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+const attr = '© OpenStreetMap contributors, Esri';
+const base = {'Topographic': L.tileLayer(topo, {attribution:attr, maxZoom:18}), 'Street': L.tileLayer(osm, {attribution:attr, maxZoom:19}), 'Satellite': L.tileLayer(sat, {attribution:attr, maxZoom:18})};
+base['Topographic'].addTo(map);
+L.control.layers(base).addTo(map);
+let ring, stationMk;
+const drawStation = () => {
+  ring && ring.remove(); stationMk && stationMk.remove();
+  ring = L.circle([S.lat, S.lon], {radius:VR * 1000, color:'#ffd23f', weight:1, fill:false, dashArray:'6 6'}).addTo(map);
+  stationMk = L.circleMarker([S.lat, S.lon], {radius:9, color:'#fff', weight:3, fillColor:'#d7192d', fillOpacity:1}).addTo(map).bindTooltip('Creightons Creek station', {permanent:false});
+};
+drawStation();
+const layer = L.layerGroup().addTo(map);
+
+// ---------- events
+let ALL = [], EVENTS = [], seen = null, filter = 'all', sortBy = (() => { try { return localStorage.getItem('cfaSort') || 'new'; } catch(e) { return 'new'; } })(), newIds = new Set(), current = null;
+const FILTERS = [['all','All'],['fire','Fires'],['warning','Warnings'],['burn','Burn areas'],['other','Other']];
+const isBurn = e => e.feedType === 'burn-area' || /planned burn|burn area/i.test(e.category + ' ' + e.subcategory);
+const renderFilters = () => { $('filters').innerHTML = FILTERS.map(f => `<button data-f="${f[0]}" class="${f[0]===filter?'on':''}">${f[1]} <span class="dim">${EVENTS.filter(e => passF(e, f[0])).length}</span></button>`).join(''); };
+$('filters').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  filter = b.dataset.f; renderFilters(); renderList(); renderMap(); renderPins();
+});
+const isPlanned = e => /planned burn/i.test(e.category + ' ' + e.subcategory);
+const passF = (e, f) => f === 'burn' ? isBurn(e)
+  : isPlanned(e) ? (f === 'all' || f === 'fire')
+  : isBurn(e) ? false
+  : f === 'all' ? true
+  : f === 'fire' ? /fire/i.test(e.category + e.subcategory) && e.feedType !== 'warning'
+  : f === 'warning' ? e.feedType === 'warning'
+  : !/fire/i.test(e.category + e.subcategory) && e.feedType !== 'warning';
+const pass = e => passF(e, filter);
+
+const tOf = e => { const t = Date.parse(e.created || e.updated || ''); return isNaN(t) ? 0 : t; };
+$('sorter').addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; sortBy = b.dataset.s; try { localStorage.setItem('cfaSort', sortBy); } catch(e) {} renderList(); });
+const renderList = () => {
+  [...$('sorter').querySelectorAll('button')].forEach(b => b.classList.toggle('on', b.dataset.s === sortBy));
+  const list = EVENTS.filter(pass).slice().sort((a, b) => sortBy === 'near' ? a.dist_km - b.dist_km : tOf(b) - tOf(a));
+  $('count').textContent = list.length;
+  $('list').innerHTML = list.length ? list.map(e => `
+    <button class="ev ${newIds.has(e.id)?'new':''}" data-id="${esc(e.id)}">
+      <span class="dot" style="background:${e.feedType==='warning'?warnColor(e):colorOf(e)}"></span>
+      <span><b>${esc(e.feedType==='warning' ? e.title : (e.subcategory || e.category))}</b>
+        <span class="small">${esc(e.location)}</span><br>
+        <span class="small dim">${esc(e.status)}${e.size?' · '+esc(e.size):''}${e.created?' · reported '+esc(ago(e.created)):''}${+e.resources?` · ${TRUCK}${+e.resources}`:''}</span></span>
+      <span class="km">${e.dist_km}<small>km ${dir(e.bearing)}</small></span>
+    </button>`).join('') : '<p class="dim" style="padding:12px">Nothing in range right now.</p>';
+};
+$('list').addEventListener('click', e => { const b = e.target.closest('.ev'); if (b) openEvent(b.dataset.id); });
+
+const renderMap = () => {
+  layer.clearLayers();
+  EVENTS.forEach(e => {
+    if (!pass(e) && !(e.feedType === 'warning' && filter === 'all')) return;
+    if (e.geometry) L.geoJSON(e.geometry, {style:{color: e.feedType==='warning'?warnColor(e):colorOf(e), weight:2, fillOpacity:.15}, pointToLayer:()=>null}).addTo(layer);
+    if (e.feedType === 'warning' && e.geometry) return;
+    L.circleMarker([e.lat, e.lon], {radius: newIds.has(e.id)?11:7, color:'#111', weight:1.5, fillColor:colorOf(e), fillOpacity:.95})
+      .bindPopup(`<b>${esc(e.subcategory||e.category)}</b><br>${esc(e.location)}<br>${esc(e.status)} · ${e.dist_km} km ${dir(e.bearing)}<br><button data-open="${esc(e.id)}">Full overview</button> <button data-bf="${esc(e.id)}">Show on Bushfire.io</button>`)
+      .addTo(layer);
+  });
+};
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-open]'); if (b) openEvent(b.dataset.open);
+  const f = e.target.closest('[data-bf]'); if (f) { const ev = EVENTS.find(x => x.id === f.dataset.bf); if (ev) { BFV = {lat:ev.lat, lon:ev.lon, zoom:12}; mainTab('bf'); setBf(ev.lat, ev.lon, 12); } }
+});
+
+const loadEvents = async () => {
+  try {
+    const d = await apiEvents(S.lat, S.lon, Math.min(2000, Math.round(VR * 1.5)));
+    document.body.classList.toggle('demo', !!d.demo); $('demoBanner').style.display = d.demo ? 'block' : 'none';
+    if (!d.ok) { $('feedChip').textContent = 'Feed offline'; $('feedChip').style.background = '#000'; $('feedChip').title = d.error || ''; return; }
+    $('feedChip').textContent = 'VicEmergency live'; $('feedChip').style.background = ''; $('feedChip').title = '';
+    $('lastUpd').textContent = new Date(d.fetched_at).toLocaleTimeString('en-AU');
+    ALL = d.events;                                   // includes the map's corners
+    EVENTS = ALL.filter(e => e.dist_km <= VR);        // the list sticks to the chosen radius
+    const ids = new Set(EVENTS.map(e => e.id));
+    if (seen) {
+      const fresh = EVENTS.filter(e => !seen.has(e.id));
+      fresh.forEach(e => newIds.add(e.id));
+      const close = fresh.filter(e => e.feedType === 'incident' && !isPlanned(e) && e.dist_km <= S.alert);
+      if (close.length) raiseAlert(close[0]);
+    }
+    seen = ids;
+    renderFilters(); renderList(); renderMap(); renderPins();
+    if (current) { const u = EVENTS.find(e => e.id === current.id); if (u) { current = u; fillDetails(u); } }
+  } catch(err) { $('feedChip').textContent = 'Dashboard offline'; }
+};
+
+// ---------- alert
+let alertEv = null;
+const raiseAlert = (e, text) => {
+  alertEv = e;
+  $('alertText').textContent = text || `NEW: ${e.subcategory || e.category}, ${e.location}, ${e.dist_km} km ${dir(e.bearing)} (${e.status})`;
+  $('alertBar').classList.add('on'); document.body.classList.add('alerting');
+  $('alertOpen').style.display = e ? '' : 'none';
+  tone();
+  try { if (Notification.permission === 'granted') new Notification('CFA dashboard', {body: $('alertText').textContent}); } catch(x) {}
+  if (e && S.auto) openEvent(e.id);
+};
+$('alertX').onclick = () => { $('alertBar').classList.remove('on'); document.body.classList.remove('alerting'); };
+$('alertOpen').onclick = () => alertEv && openEvent(alertEv.id);
+
+// ---------- fire danger (Australian Fire Danger Rating System sign)
+const FDR_LV = ['MODERATE', 'HIGH', 'EXTREME', 'CATASTROPHIC'];
+const FDR_COL = {MODERATE:'#64bf30', HIGH:'#ffd600', EXTREME:'#f78100', CATASTROPHIC:'#ad0909'};
+const fdrParse = it => {
+  const m = it.text.match(/Northern Country:\s*(CATASTROPHIC|EXTREME|HIGH|MODERATE|NO RATING)/i);
+  const tf = it.text.match(/declared a day of Total Fire Ban (?:in the|for) ([^.]*?)(?:district|\.)/i);
+  const tfb = !!tf && /northern country|whole (?:state|of victoria)|all of victoria/i.test(tf[1]);
+  return {title: it.title, day: (it.title.split(',')[0] || it.title), level: m ? m[1].toUpperCase() : 'NO RATING', tfb};
+};
+const fdrSign = (lvl, w, label) => {
+  const i = FDR_LV.indexOf(lvl), cx = 100, cy = 100, R = 82, r = 30;
+  const pt = (a, rad) => [cx - rad * Math.cos(a), cy - rad * Math.sin(a)];
+  const seg = k => { const a0 = Math.PI * k / 4, a1 = Math.PI * (k + 1) / 4, [x0, y0] = pt(a0, R), [x1, y1] = pt(a1, R), [x2, y2] = pt(a1, r), [x3, y3] = pt(a0, r);
+    return `<path d="M${x0} ${y0}A${R} ${R} 0 0 1 ${x1} ${y1}L${x2} ${y2}A${r} ${r} 0 0 0 ${x3} ${y3}Z" fill="${FDR_COL[FDR_LV[k]]}" stroke="#fff" stroke-width="2" opacity="${i < 0 || i === k ? 1 : .7}"/>`; };
+  const lab = k => { const a = Math.PI * (k + .5) / 4, [x, y] = pt(a, R + 9), rot = (a * 180 / Math.PI) - 90; return `<text x="${x}" y="${y}" transform="rotate(${rot} ${x} ${y})" text-anchor="middle" font-size="9" font-weight="700" fill="#222">${FDR_LV[k]}</text>`; };
+  const na = i < 0 ? Math.PI * 0.02 : Math.PI * (i + .5) / 4, [nx, ny] = pt(na, R - 8);
+  return `<svg viewBox="-14 0 228 ${label ? 136 : 112}" width="${w}" role="img" aria-label="Fire danger rating ${lvl}" style="background:#fff;border-radius:8px;display:block">
+    ${label ? `<text x="100" y="15" text-anchor="middle" font-size="11" font-weight="800" fill="#222" font-family="Barlow,Arial,sans-serif">${label}</text>` : ''}
+    <g transform="translate(0 ${label ? 20 : 6})">${[0,1,2,3].map(seg).join('')}${(w === '100%' || w > 120) ? [0,1,2,3].map(lab).join('') : ''}
+    <line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="#111" stroke-width="7" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="10" fill="#111"/><circle cx="${cx}" cy="${cy}" r="4" fill="#fff"/></g></svg>`;
+};
+
+const loadFdr = async () => {
+  try {
+    const d = await apiFdr();
+    const days = (d.items || []).map(fdrParse);
+    if (!days.length) { $('fdrChip').textContent = 'FDR n/a'; $('fdrBox').innerHTML = `<span class="dim">Fire danger rating not available yet.${d.error ? ' ' + esc(d.error) : ''}</span> <a href="https://www.cfa.vic.gov.au/warnings-restrictions/total-fire-bans-and-ratings" target="_blank" rel="noopener">Check CFA ↗</a>`; return; }
+    const t = days[0];
+    $('fdrChip').innerHTML = `<span style="display:inline-flex;align-items:center;gap:8px">${fdrSign(t.level, 44)}<span>${t.level}${t.tfb ? ' · <b>TOTAL FIRE BAN</b>' : ''}</span></span>`;
+    $('fdrChip').style.background = '#fff'; $('fdrChip').style.color = '#111';
+    $('fdrBox').innerHTML = `${fdrSign(t.level, '100%', 'YOUR FIRE RISK TODAY IS')}
+      <div class="fdrlvl" style="background:${FDR_COL[t.level] || '#ddd'};color:${t.level === 'CATASTROPHIC' ? '#fff' : '#111'}">${t.level}</div>
+      ${t.tfb ? '<div class="tfb">TOTAL FIRE BAN TODAY</div>' : ''}
+      <div class="fdrdays">${days.slice(1).map(x => `<div><span>${esc(x.day)}</span>${fdrSign(x.level, 64)}<b style="background:${FDR_COL[x.level] || '#ddd'};color:${x.level === 'CATASTROPHIC' ? '#fff' : '#111'}">${x.level}</b>${x.tfb ? '<i>TFB</i>' : ''}</div>`).join('')}</div>
+      <div class="small dim" style="margin-top:6px">Northern Country district · CFA / Bureau of Meteorology${d.checked ? ' · checked ' + esc(ago(d.checked)) : ''}</div>
+      ${d.checked && Date.now() - Date.parse(d.checked) > 12 * 3600000 ? '<div class="wxwarn">These ratings are more than 12 hours old. Check cfa.vic.gov.au, and see the setup notes to restart the GitHub automation.</div>' : ''}`;
+  } catch(e) { $('fdrChip').textContent = 'FDR n/a'; }
+};
+
+// ---------- weather
+const windCol = k => k >= 50 ? '#ad0909' : k >= 35 ? '#f78100' : k >= 20 ? '#ffd600' : '#64bf30';
+const compass = (deg, spd, size, target) => `<svg class="cmp" viewBox="0 0 100 100" width="${size}" height="${size}" aria-label="Wind from ${dir(deg)}" data-wind="${deg}">
+  <circle cx="50" cy="50" r="46" fill="#0f1317" stroke="#2a3038" stroke-width="2"/>
+  <g class="dial">
+    ${['N','E','S','W'].map((t, i) => { const a = i * Math.PI / 2, x = 50 + 37 * Math.sin(a), y = 50 - 37 * Math.cos(a) + 4; return `<text class="cl" data-x="${x}" data-y="${y - 4}" x="${x}" y="${y}" text-anchor="middle" font-size="11" font-weight="700" fill="${t === 'N' ? '#e8505b' : '#9aa4af'}">${t}</text>`; }).join('')}
+    <g transform="rotate(${deg} 50 50)"><path d="M50 14 L58 30 L52 28 L52 74 L48 74 L48 28 L42 30 Z" fill="${windCol(spd)}" transform="rotate(180 50 50)"/></g>
+    ${target ? `<g class="toInc" data-lat="${target.lat}" data-lon="${target.lon}" style="display:none"><path d="M50 8 L55 20 L51 19 L51 50 L49 50 L49 19 L45 20 Z" fill="#3d8bfd" stroke="#0b1a33" stroke-width=".8"/></g>` : ''}
+  </g>
+  <path class="facing" d="M50 1 L54 8 L46 8 Z" fill="#eef1f4" style="display:none"/>
+  <circle cx="50" cy="50" r="4" fill="#eef1f4"/></svg>`;
+const wxHtml = (w, big, target) => {
+  if (!w || !w.current) return '<span class="dim">Weather unavailable</span>';
+  const c = w.current, h = w.hourly, spd = Math.round(c.wind_speed_10m), gust = Math.round(c.wind_gusts_10m), rh = c.relative_humidity_2m, t = Math.round(c.temperature_2m);
+  const danger = rh <= 20 && (spd >= 30 || gust >= 45);
+  const now = Date.now();
+  const hrs = h ? h.time.map((tm, i) => ({tm, i})).filter(x => new Date(x.tm) >= now - 3600000).slice(0, 6).map(({tm, i}) => {
+    const sp = Math.round(h.wind_speed_10m[i]);
+    return `<div class="wh"><span class="dim">${new Date(tm).toLocaleTimeString('en-AU', {hour:'numeric'})}</span>
+      <svg viewBox="0 0 20 20" width="22" height="22"><g transform="rotate(${h.wind_direction_10m[i] + 180} 10 10)"><path d="M10 2 L15 10 L11 9 L11 18 L9 18 L9 9 L5 10 Z" fill="${windCol(sp)}"/></g></svg>
+      <b style="color:${windCol(sp)}">${sp}</b><span class="dim">${dir(h.wind_direction_10m[i])}</span>
+      <span>${Math.round(h.temperature_2m[i])}°</span><span class="dim">${h.relative_humidity_2m[i]}%</span></div>`; }).join('') : '';
+  return `<div class="wx">
+    ${compass(c.wind_direction_10m, spd, big ? 110 : 80, target)}
+    <div class="wxm"><div class="wxbig">${spd}<small> km/h</small></div><div>from the <b>${dir(c.wind_direction_10m)}</b> · gusts <b style="color:${windCol(gust)}">${gust}</b></div></div>
+  </div>
+  <div class="cmpbar"><button class="cmpBtn" type="button">${CMP.on ? 'Compass on' : 'Use my compass'}</button><span class="cmpMsg small dim"></span></div>
+  <div class="wxs"><div><span class="dim">Temp</span><b>${t}°C</b></div><div><span class="dim">Humidity</span><b style="color:${rh <= 15 ? '#e8505b' : rh <= 25 ? '#f5a623' : 'inherit'}">${rh}%</b></div><div><span class="dim">Gusts</span><b>${gust} km/h</b></div></div>
+  ${danger ? '<div class="wxwarn">Dry and windy: fire behaviour may be fast. Stay alert to wind changes.</div>' : ''}
+  ${big ? `<div class="whours">${hrs}</div><div class="small dim" style="margin-top:6px">Next hours, wind km/h. Forecast model (Open-Meteo), not BoM observations.</div>` : ''}`;
+};
+// ---------- device compass + location (needs https or localhost)
+const CMP = {on:false, head:null, pos:null, err:''};
+const REL = ['in your face', 'from your front-right', 'from your right', 'from behind-right', 'at your back', 'from behind-left', 'from your left', 'from your front-left'];
+const bearingTo = (a, b) => { const p1 = a.lat * Math.PI / 180, p2 = b.lat * Math.PI / 180, dl = (b.lon - a.lon) * Math.PI / 180;
+  return (Math.atan2(Math.sin(dl) * Math.cos(p2), Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl)) * 180 / Math.PI + 360) % 360; };
+const applyCompass = () => {
+  document.querySelectorAll('.cmpBtn').forEach(b => { b.classList.toggle('on', CMP.on); b.textContent = CMP.on ? 'Compass on' : 'Use my compass'; });
+  document.querySelectorAll('.cmp').forEach(svg => {
+    const h = CMP.on && CMP.head != null ? CMP.head : 0;
+    svg.querySelector('.dial').setAttribute('transform', `rotate(${-h} 50 50)`);
+    svg.querySelectorAll('.cl').forEach(t => t.setAttribute('transform', `rotate(${h} ${t.dataset.x} ${t.dataset.y})`));   // keep letters upright
+    svg.querySelector('.facing').style.display = CMP.on && CMP.head != null ? '' : 'none';
+    const t = svg.querySelector('.toInc'), msg = svg.closest('div').parentElement.querySelector('.cmpMsg');
+    let parts = [];
+    if (CMP.on && CMP.head != null) {
+      const wind = +svg.dataset.wind, rel = Math.round(((wind - CMP.head + 360) % 360) / 45) % 8;
+      parts.push(`Facing <b>${dir(CMP.head)}</b> · wind is <b>${REL[rel]}</b>`);
+    }
+    if (t) {
+      if (CMP.on && CMP.pos) {
+        const tg = {lat:+t.dataset.lat, lon:+t.dataset.lon}, br = bearingTo(CMP.pos, tg), km = L.latLng(CMP.pos.lat, CMP.pos.lon).distanceTo([tg.lat, tg.lon]) / 1000;
+        t.setAttribute('transform', `rotate(${br} 50 50)`); t.style.display = '';
+        parts.push(`<span style="color:#3d8bfd">Incident</span> <b>${km < 10 ? km.toFixed(1) : Math.round(km)} km ${dir(br)}</b> of you`);
+      } else t.style.display = 'none';
+    }
+    if (msg) msg.innerHTML = CMP.err ? CMP.err : parts.join(' · ');
+  });
+};
+const onOrient = ev => {
+  let h = null;
+  if (typeof ev.webkitCompassHeading === 'number') h = ev.webkitCompassHeading;           // iPhone
+  else if (ev.absolute && typeof ev.alpha === 'number') h = (360 - ev.alpha) % 360;           // Android
+  if (h == null) return;
+  const sa = screen.orientation && screen.orientation.angle || 0;
+  CMP.head = (h + sa) % 360; CMP.err = '';
+  cancelAnimationFrame(onOrient.r); onOrient.r = requestAnimationFrame(applyCompass);
+};
+const startCompass = async () => {
+  if (CMP.on) { CMP.on = false; removeEventListener('deviceorientationabsolute', onOrient); removeEventListener('deviceorientation', onOrient); if (CMP.watch != null) navigator.geolocation.clearWatch(CMP.watch); CMP.err = ''; applyCompass(); return; }
+  if (!window.isSecureContext) { CMP.err = 'Phones only share compass and location with secure (https) addresses. This works once the dashboard is online with an https address.'; applyCompass(); return; }
+  try {
+    if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      const r = await DeviceOrientationEvent.requestPermission();   // iPhone asks once
+      const iOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      if (r !== 'granted' && iOS) { CMP.err = 'Compass permission was declined. Tap again and choose Allow.'; applyCompass(); return; }
+    }
+  } catch(e) {}
+  CMP.on = true; CMP.err = '';
+  if ('ondeviceorientationabsolute' in window) addEventListener('deviceorientationabsolute', onOrient); else addEventListener('deviceorientation', onOrient);
+  if (navigator.geolocation) CMP.watch = navigator.geolocation.watchPosition(p => { CMP.pos = {lat:p.coords.latitude, lon:p.coords.longitude}; applyCompass(); },
+    () => { CMP.err = 'Location not available: allow location for this page to get the incident needle.'; applyCompass(); }, {enableHighAccuracy:true, maximumAge:10000});
+  setTimeout(() => { if (CMP.on && CMP.head == null) { CMP.err = 'No compass found on this device (computers usually have none). The needle works on phones and tablets.'; applyCompass(); } }, 3000);
+  applyCompass();
+};
+document.addEventListener('click', e => { if (e.target.closest('.cmpBtn')) startCompass(); });
+
+const loadWx = async () => {
+  try {
+    const w = await apiWeather(S.lat, S.lon);
+    $('wxBox').innerHTML = wxHtml(w, true); applyCompass();
+    if (w.current && $('wxChip')) $('wxChip').textContent = `${Math.round(w.current.temperature_2m)}° · ${Math.round(w.current.wind_speed_10m)} ${dir(w.current.wind_direction_10m)} · RH ${w.current.relative_humidity_2m}%`;
+  } catch(e) {}
+};
+
+// ---------- radio
+const POPOUT = 'https://www.broadcastify.com/listen/feed/popout.php?feedId=19007';
+let radioWin = null;
+const toggleRadio = () => {
+  try { if (radioWin && !radioWin.closed) { radioWin.focus(); $('radioState').textContent = 'Player open'; return; } } catch(e) {}
+  radioWin = window.open(POPOUT, 'bcfy_popout_19007', 'width=440,height=680,left=40,top=80');
+  if (!radioWin) { $('radioState').innerHTML = `Pop-up blocked: <a href="${POPOUT}" target="_blank" rel="noopener">open player</a>`; return; }
+  $('radioState').textContent = 'Player open';
+};
+$('radioBtn').onclick = toggleRadio; $('evRadio').onclick = toggleRadio;
+
+// ---------- tiles
+const renderTiles = () => {
+  $('tiles').innerHTML = LINKS.filter(l => l[0] !== 'bushfire').map(([k, name]) => link(k)
+    ? `<a class="tile" href="${esc(link(k))}" target="_blank" rel="noopener">${esc(name)}</a>`
+    : `<button class="tile missing" data-addlink>${esc(name)}<br><span class="small dim">add link</span></button>`).join('');
+};
+$('tiles').addEventListener('click', e => { if (e.target.closest('[data-addlink]')) openSettings(); });
+
+// ---------- event view
+let evMap, evLayer, evRouteLayer, evBase = {}, routeFor = null, routeBounds = null;
+const openEvent = id => {
+  const e = EVENTS.find(x => x.id === id) || ALL.find(x => x.id === id); if (!e) return;
+  current = e; $('ev').classList.add('on'); newIds.delete(id);
+  if (!evMap) {
+    evMap = L.map('evMap');
+    evBase.route = L.tileLayer(osm, {attribution:attr, maxZoom:19}).addTo(evMap);
+    evBase.map = L.tileLayer(topo, {attribution:attr, maxZoom:18});
+    evRouteLayer = L.layerGroup().addTo(evMap);
+    evBase.sat = L.tileLayer(sat, {attribution:attr, maxNativeZoom:18, maxZoom:20});
+    evLayer = L.layerGroup().addTo(evMap);
+  }
+  fillDetails(e, true);
+  showTab('sat');
+  loadRoute(e);
+  setTimeout(() => evMap.invalidateSize(), 50);
+  loadEvWx(e);
+};
+const fillDetails = (e, fit) => {
+  $('evTitle').textContent = e.feedType === 'warning' ? e.title : (e.subcategory || e.category);
+  $('evSub').textContent = [e.location, e.status, e.agency].filter(Boolean).join(' · ');
+  $('evDist').textContent = `${e.dist_km} km ${dir(e.bearing)}`;
+  const rows = [['Type', [e.category, e.subcategory].filter(Boolean).join(' / ')], ['Status', e.status], ['Location', e.location], ['Size', e.size], ['Resources', e.resources], ['Event no.', e.fields.eventId ? 'F' + e.fields.eventId : ''], ['Agency', e.agency], ['Reported', tfmt(e.created)], ['Updated', e.updated ? tfmt(e.updated) + ' (' + ago(e.updated) + ')' : ''], ['Position', `${e.lat}, ${e.lon}`], ['From station', `${e.dist_km} km, bearing ${e.bearing}° (${dir(e.bearing)})`]];
+  $('evDl').innerHTML = rows.filter(r => r[1] !== '' && r[1] != null).map(r => `<dt>${r[0]}</dt><dd>${esc(r[1])}</dd>`).join('');
+  const n = +e.resources || 0;
+  $('evTrucksCard').style.display = e.feedType === 'incident' ? '' : 'none';
+  $('evTrucks').innerHTML = n
+    ? `<div style="display:flex;align-items:center;gap:14px"><div class="bignum">${n}</div><div>${n === 1 ? 'vehicle' : 'vehicles'} assigned<br><span class="small dim">${esc(e.agency || '')} · as of ${esc(e.updated ? ago(e.updated) : 'now')}</span></div></div>
+       <div class="fleet">${TRUCK.repeat(Math.min(n, 24))}${n > 24 ? `<span class="dim">+${n - 24}</span>` : ''}</div>
+       <div class="small dim">VicEmergency publishes the number of vehicles only, not which trucks or brigades. Those are in EMCOP, or the turnout list in SAS.</div>`
+    : '<span class="dim">No vehicle count published for this event.</span>';
+  $('evAll').innerHTML = Object.entries(e.fields).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
+  const near = EVENTS.filter(w => w.feedType === 'warning' && L.latLng(w.lat, w.lon).distanceTo([e.lat, e.lon]) < 30000);
+  const openIds = new Set([...$('evWarn').querySelectorAll('details[open]')].map(d => d.dataset.id));
+  $('evWarn').innerHTML = near.length ? near.map(w => `<details class="warn" data-id="${esc(w.id)}" style="border-left-color:${WCOL(w)}" ${openIds.has(w.id) || near.length === 1 ? 'open' : ''}>
+      <summary><b>${esc(w.title)}</b>${w.fields.action ? ' · ' + esc(w.fields.action) : ''}<br>${esc(w.location)}<div class="t">${esc(ago(w.updated))}</div></summary>${warnBody(w)}</details>`).join('')
+    : '<span class="dim">No warnings within 30 km.</span>';
+  $('evWarnSelf').style.display = e.feedType === 'warning' ? '' : 'none';
+  if (e.feedType === 'warning') $('evWarnSelfBody').innerHTML = warnBody(e);
+  const gm = `https://www.google.com/maps/dir/?api=1&origin=${S.lat},${S.lon}&destination=${e.lat},${e.lon}`;
+  const em = emapAt(e), emZoom = em && em !== link('emap');
+  const L2 = [['eMap' + (emZoom ? '<br><span class="small dim">at this incident</span>' : ''), em], ['EMCOP', link('emcop')], ['FireWeb', link('fireweb')], ['Bushfire.io<br><span class="small dim">at this incident</span>', bfAt(e.lat, e.lon, 12)], ['VicEmergency', e.url || link('vicem')], ['SAS', link('sas')], ['Members Online', link('members')]];
+  $('evLinks').innerHTML = `<button class="tile" id="copyLoc" style="grid-column:1/-1">Copy location<br><span class="small dim">${e.lat.toFixed(5)}, ${e.lon.toFixed(5)} · paste into EMCOP / FireWeb search</span></button>`
+    + L2.map(([n, u]) => u ? `<a class="tile" href="${esc(u)}" target="_blank" rel="noopener">${n}</a>` : `<span class="tile missing">${n}</span>`).join('')
+    + (link('emap') && !emZoom ? `<div class="small dim" style="grid-column:1/-1">eMap can open at the incident: in Settings, replace the eMap address with the one in your browser after you've signed in and the map is showing.</div>` : '');
+  $('copyLoc').onclick = async () => { const txt = `${e.lat.toFixed(5)}, ${e.lon.toFixed(5)}`; try { await navigator.clipboard.writeText(txt); $('copyLoc').firstChild.textContent = 'Copied ✓'; } catch(x) { $('copyLoc').firstChild.textContent = txt; } setTimeout(() => { if ($('copyLoc')) $('copyLoc').firstChild.textContent = 'Copy location'; }, 2500); };
+  evLayer.clearLayers();
+  L.polyline([[S.lat, S.lon], [e.lat, e.lon]], {color:'#ffd23f', weight:1.5, opacity:.6, dashArray:'4 8'}).addTo(evLayer);
+  L.circleMarker([S.lat, S.lon], {radius:8, color:'#fff', weight:3, fillColor:'#d7192d', fillOpacity:1}).bindTooltip('Station').addTo(evLayer);
+  EVENTS.forEach(o => { if (o.geometry && (o.feedType !== 'burn-area' || o === e) && L.latLng(o.lat, o.lon).distanceTo([e.lat, e.lon]) < 40000) L.geoJSON(o.geometry, {style:{color:o.feedType==='warning'?warnColor(o):colorOf(o), weight:2, fillOpacity:.15}, pointToLayer:()=>null}).addTo(evLayer); });
+  EVENTS.forEach(o => { if (o !== e && o.feedType !== 'warning' && L.latLng(o.lat, o.lon).distanceTo([e.lat, e.lon]) < 40000) L.circleMarker([o.lat, o.lon], {radius:6, color:'#111', weight:1, fillColor:colorOf(o), fillOpacity:.8}).bindTooltip(o.subcategory || o.category).addTo(evLayer); });
+  L.circleMarker([e.lat, e.lon], {radius:13, color:'#fff', weight:3, fillColor:colorOf(e), fillOpacity:1}).addTo(evLayer);
+  const b = L.latLngBounds([[S.lat, S.lon], [e.lat, e.lon]]);
+  if (fit) { if (e.dist_km < 25) evMap.fitBounds(b.pad(0.4)); else evMap.setView([e.lat, e.lon], 12); }
+};
+const loadEvWx = async e => {
+  $('evWx').innerHTML = 'Loading…';
+  try { $('evWx').innerHTML = wxHtml(await apiWeather(e.lat, e.lon), true, {lat:e.lat, lon:e.lon}); applyCompass(); } catch(x) { $('evWx').textContent = 'Weather unavailable'; }
+};
+const showTab = t => {
+  $('tRoute').classList.toggle('on', t === 'route'); $('tMap').classList.toggle('on', t === 'map'); $('tSat').classList.toggle('on', t === 'sat'); $('tBf').classList.toggle('on', t === 'bf');
+  $('evMap').style.display = (t === 'bf' || t === 'route') ? 'none' : ''; $('evFrame').style.display = t === 'bf' ? 'block' : 'none';
+  $('evGWrap').style.display = t === 'route' ? 'flex' : 'none';
+  if (t === 'route' && current) { const u = `https://maps.google.com/maps?saddr=${S.lat},${S.lon}&daddr=${current.lat},${current.lon}&dirflg=d&output=embed`; if ($('evGmap').dataset.u !== u) { $('evGmap').src = u; $('evGmap').dataset.u = u; } }
+  if (t === 'bf' && current) { const u = bfAt(current.lat, current.lon, current.dist_km < 1 ? 13 : 12); if ($('evFrame').dataset.u !== u) { $('evFrame').src = u; $('evFrame').dataset.u = u; } }
+  if (evMap && t !== 'bf' && t !== 'route') {
+    ['route','map','sat'].forEach(k => { if (k === t) evBase[k].addTo(evMap); else evBase[k].remove(); });
+    if (t === 'sat' && current) evMap.setView([current.lat, current.lon], 18);
+    if (t === 'map' && current) { if (routeBounds) evMap.fitBounds(routeBounds, {padding:[30,30]}); else evMap.setView([current.lat, current.lon], 13); }
+    setTimeout(() => evMap.invalidateSize(), 30);
+  }
+};
+$('tRoute').onclick = () => showTab('route'); $('tMap').onclick = () => showTab('map'); $('tSat').onclick = () => showTab('sat'); $('tBf').onclick = () => showTab('bf');
+const closeEv = () => { $('ev').classList.remove('on'); current = null; renderList(); renderMap(); };
+$('evClose').onclick = closeEv;
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('set').classList.contains('on')) $('set').classList.remove('on'); else if (current) closeEv(); } });
+
+// ---------- route
+const fmtDur = sec => { const m = Math.round(sec / 60); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0'); };
+const fmtDist = m => m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' km' : Math.round(m / 10) * 10 + ' m';
+const loadRoute = async e => {
+  routeFor = e.id; routeBounds = null; evRouteLayer.clearLayers();
+  $('evEta').textContent = '…'; $('evEtaSub').textContent = 'drive from station';
+  $('evDirs').innerHTML = 'Working out the route…';
+  $('evGmaps').href = $('evGo').href = `https://www.google.com/maps/dir/?api=1&origin=${S.lat},${S.lon}&destination=${e.lat},${e.lon}&travelmode=driving&dir_action=navigate`;
+  let r;
+  try { r = await apiRoute([S.lat, S.lon], [e.lat, e.lon]); } catch(x) { r = {ok:false}; }
+  if (routeFor !== e.id) return;
+  if (!r.ok) { $('evEta').textContent = '?'; $('evDirs').innerHTML = 'Route service unavailable. Use the Google Maps link above.'; return; }
+  const truck = r.duration_s * (1 + (S.truck || 0) / 100);
+  $('evEta').textContent = fmtDur(r.duration_s);
+  $('evEtaSub').textContent = `${fmtDist(r.distance_m)} by road · truck ~${fmtDur(truck)}`;
+  const off = r.end_snap_m > 300 ? `<div class="eta" style="color:var(--amber)">Road ends about ${fmtDist(r.end_snap_m)} from the incident point: final approach is off-road or on a track not mapped.</div>` : '';
+  $('evDirs').innerHTML = `<div class="eta"><b>${fmtDur(r.duration_s)}</b> by car · <b>~${fmtDur(truck)}</b> by truck · ${fmtDist(r.distance_m)}</div>${off}
+    <details id="dirDet" ${S.dirsOpen ? 'open' : ''}><summary style="cursor:pointer;padding:4px 0">Turn-by-turn directions (${r.steps.length} steps)</summary>
+    <ol class="steps">${r.steps.map((st, i) => `<li data-i="${i}"><span>${esc(st.text)}</span><span>${st.dist_m ? fmtDist(st.dist_m) : ''}</span></li>`).join('')}</ol>
+    <div class="dim" style="margin-top:6px">Estimate from OpenStreetMap roads at normal speeds. Truck time adds ${S.truck}% (change in Settings). Check road closures before you go.</div></details>`;
+  $('dirDet').addEventListener('toggle', () => { S.dirsOpen = $('dirDet').open; save(); });
+  $('evDirs').querySelectorAll('li').forEach(li => li.onclick = () => { const st = r.steps[+li.dataset.i]; if (st.loc) { showTab('map'); evMap.setView([st.loc[1], st.loc[0]], 16); } });
+  const line = L.geoJSON(r.geometry, {style:{color:'#1a73e8', weight:7, opacity:.9}});
+  L.geoJSON(r.geometry, {style:{color:'#0b4fb3', weight:10, opacity:.5}}).addTo(evRouteLayer);
+  line.addTo(evRouteLayer);
+  routeBounds = line.getBounds().extend([e.lat, e.lon]);
+  if ($('tMap').classList.contains('on')) evMap.fitBounds(routeBounds, {padding:[30,30]});
+};
+
+// ---------- settings
+$('linkFields').innerHTML = LINKS.map(([k, n, d]) => `<label for="l_${k}">${n}</label><input id="l_${k}" type="url" placeholder="${esc(d || 'https://…')}">`).join('');
+const openSettings = () => {
+  $('sLat').value = S.lat; $('sLon').value = S.lon; $('sRad').value = S.rad; $('sAlert').value = S.alert; $('sTruck').value = S.truck; $('sAuto').checked = S.auto; $('sSound').checked = S.sound;
+  LINKS.forEach(([k]) => $('l_' + k).value = (S.links || {})[k] || '');
+  $('set').classList.add('on');
+  try { if (Notification.permission === 'default') Notification.requestPermission(); } catch(e) {}
+};
+$('setBtn').onclick = openSettings; $('setCancel').onclick = () => $('set').classList.remove('on');
+$('setForm').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const n = (id, d) => { const v = parseFloat($(id).value); return isNaN(v) ? d : v; };
+  S.lat = n('sLat', S.lat); S.lon = n('sLon', S.lon); S.rad = n('sRad', S.rad); S.alert = n('sAlert', S.alert); S.truck = n('sTruck', S.truck);
+  S.auto = $('sAuto').checked; S.sound = $('sSound').checked; S.links = {};
+  LINKS.forEach(([k]) => { const v = $('l_' + k).value.trim(); if (v) S.links[k] = v; });
+  save(); $('set').classList.remove('on'); VR = S.rad; renderRad();
+  drawStation(); renderTiles(); initMain(); seen = null; loadEvents(); loadWx();
+});
+
+// ---------- main map tabs
+const zoomFor = (km, px) => {
+  const m = 156543.034 * Math.cos(S.lat * Math.PI / 180);           // metres per pixel at zoom 0 (256px tiles)
+  const z = Math.log2(m * Math.max(px, 300) * 0.92 / (2 * km * 1000)) - 1;
+  return Math.max(4, Math.min(13, Math.round(z * 2) / 2));
+};
+const bfGoHome = () => { const f = $('bfMain'), px = Math.min(f.clientWidth || 900, f.clientHeight || 700); setBf(S.lat, S.lon, zoomFor(VR, px)); };
+const bfHome = () => { const f = $('bfMain'), px = Math.min(f.clientWidth || 900, f.clientHeight || 700); return bfAt(S.lat, S.lon, zoomFor(VR, px)); };
+let fitRing = true;
+let BFV = null;                                   // where the dashboard last pointed Bushfire.io {lat, lon, zoom}
+let PINS = (() => { try { return localStorage.getItem('cfaPins') !== 'off'; } catch(e) { return true; } })();
+const setBf = (lat, lon, zoom, force) => {
+  const u = bfAt(lat, lon, zoom); BFV = {lat, lon, zoom};
+  if (force || $('bfMain').dataset.u !== u) { $('bfMain').src = u; $('bfMain').dataset.u = u; }
+  $('bfOut').href = u; renderPins();
+};
+// Web Mercator, as MapLibre draws it (512px tiles)
+const merc = (lat, lon, z) => { const ws = 512 * 2 ** z, s = Math.sin(lat * Math.PI / 180);
+  return [(lon + 180) / 360 * ws, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * ws]; };
+const renderPins = () => {
+  const box = $('bfPins'), w = box.clientWidth, h = box.clientHeight;
+  box.classList.toggle('off', !PINS);
+  $('pinBtn').classList.toggle('on', PINS); $('pinBtn').textContent = PINS ? 'Clickable pins: on' : 'Move map freely';
+  $('bfHint').textContent = PINS ? 'Click a ring to open the incident. To drag or zoom Bushfire.io, switch to "Move map freely".' : 'Pins hidden while you move the map. Switch back to "Clickable pins" to re-centre.';
+  if (!PINS || !BFV || !w) { box.innerHTML = ''; return; }
+  const [cx, cy] = merc(BFV.lat, BFV.lon, BFV.zoom);
+  box.innerHTML = ALL.filter(e => e.feedType !== 'burn-area' && pass(e)).map(e => {
+    const [x, y] = merc(e.lat, e.lon, BFV.zoom), px = x - cx + w / 2, py = y - cy + h / 2;
+    if (px < 8 || py < 8 || px > w - 8 || py > h - 8) return '';
+    const col = e.feedType === 'warning' ? warnColor(e) : colorOf(e);
+    return `<button class="pin ${e.dist_km <= S.alert && e.feedType === 'incident' ? 'near' : ''}" data-open="${esc(e.id)}" style="left:${px.toFixed(1)}px;top:${py.toFixed(1)}px;border-color:${col};z-index:${e.feedType === 'incident' ? 2 : 1}${e.feedType === 'warning' ? ';border-style:dashed;width:34px;height:34px;margin:-17px 0 0 -17px' : ''}" title="${esc((e.subcategory || e.category) + ' · ' + e.location + ' · ' + e.status)}" aria-label="Open ${esc(e.subcategory || e.category)} at ${esc(e.location)}"></button>`;
+  }).join('');
+};
+$('pinBtn').onclick = () => {
+  PINS = !PINS; try { localStorage.setItem('cfaPins', PINS ? 'on' : 'off'); } catch(e) {}
+  if (PINS && BFV) setBf(BFV.lat, BFV.lon, BFV.zoom, true);   // re-centre so pins line up again
+  renderPins();
+};
+new ResizeObserver(() => renderPins()).observe($('bfPins'));
+const mainTab = t => {
+  $('mBf').classList.toggle('on', t === 'bf'); $('mMap').classList.toggle('on', t === 'map');
+  $('bfWrap').style.display = t === 'bf' ? '' : 'none'; $('map').style.display = t === 'map' ? '' : 'none';
+  $('bfBlocked').style.display = 'none';
+  if (t === 'bf') { if (!BFV) bfGoHome(); else renderPins(); }
+  else setTimeout(() => { map.invalidateSize(); if (fitRing) { try { map.fitBounds(ring.getBounds(), {padding:[10, 10]}); } catch(e) {} fitRing = false; } }, 30);
+  try { localStorage.setItem('cfaMainTab', t); } catch(e) {}
+};
+$('mBf').onclick = () => mainTab('bf'); $('mMap').onclick = () => mainTab('map');
+const initMain = async () => {
+  $('bfOut').href = bfHome();
+  let pref = 'bf'; try { pref = localStorage.getItem('cfaMainTab') || 'bf'; } catch(e) {}
+  mainTab(pref);
+};
+
+// ---------- go
+initMain();
+const RADII = [25, 50, 100, 150, 200, 300, 500, 1000];
+const renderRad = () => {
+  const opts = [...new Set([...RADII, S.rad, VR])].sort((a, b) => a - b);
+  $('radSel').innerHTML = opts.map(r => `<option value="${r}" ${r === VR ? 'selected' : ''}>${r >= 1000 ? 'All Vic' : r + ' km'}${r === S.rad ? ' (default)' : ''}</option>`).join('');
+  $('mMap').textContent = `Station map (${VR >= 1000 ? 'All Vic' : VR + ' km'})`;
+  let b = $('radReset');
+  if (VR !== S.rad) { if (!b) { b = document.createElement('button'); b.id = 'radReset'; b.textContent = `Reset to ${S.rad}`; b.title = `Back to the default ${S.rad} km`; b.onclick = () => setRad(S.rad); $('radSel').after(b); } }
+  else if (b) b.remove();
+};
+const setRad = r => {
+  VR = r; renderRad(); drawStation();
+  seen = null;   // a wider view isn't "new" incidents: don't flash or alarm for them
+  fitRing = true;
+  if ($('map').style.display !== 'none') { try { map.fitBounds(ring.getBounds(), {padding:[10, 10]}); fitRing = false; } catch(e) {} }
+  if ($('bfWrap').style.display !== 'none') bfGoHome(); else BFV = null;
+  loadEvents();
+};
+$('radSel').addEventListener('change', () => setRad(+$('radSel').value));
+renderRad();
+renderTiles(); renderFilters();
+loadEvents(); loadFdr(); loadWx();
+setInterval(loadEvents, 60000); setInterval(loadWx, 600000); setInterval(loadFdr, 900000);
+}
+</script>
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+CREIGHTONS CREEK CFA DASHBOARD - PUBLIC WEB VERSION
+===================================================
+Free hosting on GitHub Pages. About 10 minutes, once. No station computer needed afterwards.
+
+1. CREATE A GITHUB ACCOUNT
+   - Go to https://github.com and click Sign up. Ideally use a brigade email.
+   - The username becomes part of the web address. For example the username
+     "creightonscreekcfa" gives  https://creightonscreekcfa.github.io/dashboard/
+
+2. CREATE THE PROJECT ("repository")
+   - Click the  +  (top right) > New repository.
+   - Repository name:  dashboard      Visibility:  Public      > Create repository.
+
+3. UPLOAD THE FILES
+   - On the new, empty project page click  "uploading an existing file".
+   - Open this folder on your computer, select EVERYTHING inside it (Ctrl+A),
+     including the ".github" folder, and drag it into the browser window.
+   - Wait until all files are listed, then click  Commit changes.
+   - Check the file list shows a ".github" folder. If it doesn't:
+     Add file > Create new file, type the name  .github/workflows/publish.yml
+     and paste in the contents of that file from this folder, then Commit.
+
+4. TURN ON THE WEBSITE
+   - Settings (top of the project) > Pages (left menu).
+   - Under "Build and deployment", set Source to  GitHub Actions.
+
+5. PUBLISH
+   - Click the Actions tab > "Publish dashboard" (left) > Run workflow > Run workflow.
+   - After about a minute it shows a green tick. Your dashboard is live at
+       https://<your-username>.github.io/dashboard/
+   - From then on it republishes itself every 30 minutes with fresh fire danger ratings.
+
+SHARE IT / INSTALL AS AN APP
+   - Send members the link.
+   - iPhone: open in Safari > Share > Add to Home Screen.
+   - Android: open in Chrome > menu > Install app.
+   - Computer: Edge/Chrome show an Install icon in the address bar.
+
+UPDATING LATER
+   - Upload changed files the same way (Add file > Upload files). It republishes automatically.
+
+IF THE FIRE DANGER CARD SAYS THE RATINGS ARE OLD
+   - GitHub pauses automatic runs if a project has no changes for 60 days (it emails you).
+     Go to Actions > Publish dashboard > Enable workflow, then Run workflow.
+
+NOTES
+   - Everything shown is public information (VicEmergency, CFA ratings, weather). No pager messages.
+   - This is an unofficial brigade tool, not a CFA or EMV service.
+   - Each person's quick-launch links and settings are saved in their own browser.
