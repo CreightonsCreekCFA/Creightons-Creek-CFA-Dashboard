@@ -92,7 +92,7 @@ body.demo main,body.alerting main{height:calc(100vh - 92px)}
 .pin:hover,.pin:focus-visible{background:rgba(255,255,255,.4);transform:scale(1.25)}
 .pin.near{animation:pinp 1.6s ease-in-out infinite}@keyframes pinp{50%{box-shadow:0 0 0 7px rgba(255,210,63,.35)}}
 #bfHint{position:absolute;left:10px;bottom:10px;background:rgba(14,17,20,.88);border-radius:8px;padding:6px 10px;font-size:13px;pointer-events:none;max-width:70%}
-#bfHint:empty{display:none}
+#bfHint:empty{display:none} #pinBtn.cta{background:#ffd600;color:#111;border-color:#ffd600;font-weight:700} #pinBtn.on{background:#1f6f3a;color:#fff;border-color:#1f6f3a}
 #pinBtn.on{background:#ffd23f;color:#111;border-color:#ffd23f}
 .tabs .hgrow{flex:1}
 .leaflet-container{background:#0b0d10;font:13px Barlow,sans-serif}
@@ -741,7 +741,7 @@ const bfGoHome = () => { const f = $('bfMain'), px = Math.min(f.clientWidth || 9
 const bfHome = () => { const f = $('bfMain'), px = Math.min(f.clientWidth || 900, f.clientHeight || 700); return bfAt(S.lat, S.lon, zoomFor(VR, px)); };
 let fitRing = true;
 let BFV = null;                                   // where the dashboard last pointed Bushfire.io {lat, lon, zoom}
-let PINS = (() => { try { return localStorage.getItem('cfaPins') !== 'off'; } catch(e) { return true; } })();
+let PINS = (() => { try { return localStorage.getItem('cfaPins2') === 'on'; } catch(e) { return false; } })();
 const setBf = (lat, lon, zoom, force) => {
   const u = bfAt(lat, lon, zoom); BFV = {lat, lon, zoom};
   if (force || $('bfMain').dataset.u !== u) { $('bfMain').src = u; $('bfMain').dataset.u = u; }
@@ -753,8 +753,8 @@ const merc = (lat, lon, z) => { const ws = 512 * 2 ** z, s = Math.sin(lat * Math
 const renderPins = () => {
   const box = $('bfPins'), w = box.clientWidth, h = box.clientHeight;
   box.classList.toggle('off', !PINS);
-  $('pinBtn').classList.toggle('on', PINS); $('pinBtn').textContent = PINS ? 'Clickable pins: on' : 'Move map freely';
-  $('bfHint').textContent = PINS ? 'Click a ring to open the incident. To drag or zoom Bushfire.io, switch to "Move map freely".' : 'Pins hidden while you move the map. Switch back to "Clickable pins" to re-centre.';
+  const pb = document.getElementById('pinBtn'); pb.classList.toggle('on', PINS); pb.classList.toggle('cta', !PINS); pb.textContent = PINS ? '📍 Pins on · tap to move map' : '📍 Turn on clickable pins';
+  $('bfHint').textContent = PINS ? 'Tap a ring to open the incident. Tap the pins button again to drag or zoom the map.' : 'To open an incident from this map, tap "Turn on clickable pins" above.';
   if (!PINS || !BFV || !w) { box.innerHTML = ''; return; }
   const [cx, cy] = merc(BFV.lat, BFV.lon, BFV.zoom);
   box.innerHTML = ALL.filter(e => e.feedType !== 'burn-area' && pass(e)).map(e => {
@@ -765,7 +765,7 @@ const renderPins = () => {
   }).join('');
 };
 $('pinBtn').onclick = () => {
-  PINS = !PINS; try { localStorage.setItem('cfaPins', PINS ? 'on' : 'off'); } catch(e) {}
+  PINS = !PINS; try { localStorage.setItem('cfaPins2', PINS ? 'on' : 'off'); } catch(e) {}
   if (PINS && BFV) setBf(BFV.lat, BFV.lon, BFV.zoom, true);   // re-centre so pins line up again
   renderPins();
 };
